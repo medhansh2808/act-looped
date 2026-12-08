@@ -37,14 +37,13 @@ Each data root contains `train_real/` and `val_real/` episode folders with metad
 
 ### Recover a partial download
 
-If you already started downloading the real-robot archive, recover just the complete bottle-placement episodes that are present. The first command counts them without extracting. The second writes a separate dataset and leaves the archive available for resuming.
+If you already started downloading the real-robot archive, index just the complete bottle-placement episodes that are present. This writes a small index and reads the episode data directly from the archive during training.
 
 ```bash
-python scripts/recover_abc.py data/bottles/bottles_in_bin_real.tar.part --dry-run
-python scripts/recover_abc.py data/bottles/bottles_in_bin_real.tar.part
+python scripts/recover_abc.py data/bottles/bottles_in_bin_real.tar.part --index-only
 ```
 
-If the download finished, pass the `.tar` path. Use `--data data/bottles-recovered` for all training and benchmark commands below. If the recovered prefix contains no official validation episodes, the script holds out about 10% of the recovered training episodes by episode ID, with a minimum of one. Save `recovery.json` with benchmark results to record the episode IDs and validation source.
+If the download finished, pass the `.tar` path. Keep the archive at its original location and use `--data data/bottles-recovered` for all training and benchmark commands below. If the recovered prefix contains no official validation episodes, the script holds out about 10% of the recovered training episodes by episode ID, with a minimum of one. Save `recovery.json` with benchmark results to record the episode IDs and validation source.
 
 ## Smoke run
 

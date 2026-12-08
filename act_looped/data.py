@@ -5,12 +5,15 @@ from collections import OrderedDict
 import hashlib
 from itertools import accumulate
 import json
+from pathlib import Path
 
 import av
 import numpy as np
 import torch
 from torch.nn.functional import interpolate, pad
 from torch.utils.data import Dataset
+
+from .archive import indexed_episodes
 
 STATE = "observation.state"
 ACTION = "action"
@@ -23,6 +26,19 @@ def image_key(camera):
     return f"observation.images.{camera}"
 
 
+def episode_files(root, split):
+    index_path = root / "archive_index.json"
+    if index_path.is_file():
+        yield from indexed_episodes(index_path, split)
+    else:
+        folder = root / f"{split}_real"
+        for path in sorted(folder.glob("*/episode_metadata.json")):
+            yield (
+                path.parent.name, path, path.with_name("states_actions.bin"),
+                path.with_name("combined_camera-images-rgb.mp4"),
+            )
+
+
 class Episodes(Dataset):
     def __init__(self, root, split, config):
         self.cameras = config["cameras"]
@@ -30,8 +46,7 @@ class Episodes(Dataset):
         self.records = []
         self.videos = OrderedDict()
         digest = hashlib.sha256()
-        folder = root / f"{split}_real"
-        for path in sorted(folder.glob("*/episode_metadata.json")):
+        for episode, path, table, video in episode_files(root, split):
             metadata_bytes = path.read_bytes()
             metadata = json.loads(metadata_bytes)
             if metadata.get("task_name") != config["task"]:
@@ -39,24 +54,24 @@ class Episodes(Dataset):
             names = metadata["cameras"]
             aliases = {name: name for name in names}
             if "top" not in aliases and {"top_left", "top_right"}.issubset(names):
-                eye = hashlib.sha1(path.parent.name.encode()).digest()[0] % 2
+                eye = hashlib.sha1(episode.encode()).digest()[0] % 2
                 aliases["top"] = ("top_left", "top_right")[eye]
             if not set(self.cameras).issubset(aliases):
-                print(f"Skipping {path.parent.name}: camera streams {names}", flush=True)
+                print(f"Skipping {episode}: camera streams {names}", flush=True)
                 continue
             positions = [names.index(aliases[camera]) for camera in self.cameras]
-            video = path.with_name("combined_camera-images-rgb.mp4")
-            raw = path.with_name("states_actions.bin").read_bytes()
+            raw = table.read_bytes()
             rows = np.frombuffer(raw, dtype="<f8").reshape(-1, 2 * DIM).astype(np.float32)
             if not len(rows) or len(rows) != int(metadata.get("num_steps", len(rows))) or not np.isfinite(rows).all():
-                raise ValueError(f"{path.parent}: invalid state/action data")
-            digest.update((path.parent.name + "\n").encode())
+                raise ValueError(f"{episode}: invalid state/action data")
+            digest.update((episode + "\n").encode())
             digest.update(hashlib.sha256(metadata_bytes).digest())
             digest.update(hashlib.sha256(raw).digest())
-            digest.update(f"{video.stat().st_size}\n".encode())
-            self.records.append((path.parent.name, rows, video, positions, len(names)))
+            size = video.stat().st_size if isinstance(video, Path) else video.size
+            digest.update(f"{size}\n".encode())
+            self.records.append((episode, rows, video, positions, len(names)))
         if not self.records:
-            raise ValueError(f"No {config['task']!r} episodes with {self.cameras} in {folder}")
+            raise ValueError(f"No {split} episodes for {config['task']!r} with {self.cameras} in {root}")
         self.ends = list(accumulate(len(record[1]) for record in self.records))
         self.signature = digest.hexdigest()
         self.ids = {record[0] for record in self.records}
@@ -82,18 +97,29 @@ class Episodes(Dataset):
 
     def read_frame(self, path, index, frame_count):
         if path in self.videos:
-            container, stream = self.videos.pop(path)
+            container, stream, source = self.videos.pop(path)
         else:
-            container = av.open(str(path))
-            stream = container.streams.video[0]
-            stream.codec_context.thread_count = 1
-            if stream.average_rate != 30 or (stream.frames and stream.frames != frame_count):
-                container.close()
-                raise ValueError(f"{path}: expected {frame_count} frames at 30 fps")
+            source = None if isinstance(path, Path) else path.open()
+            try:
+                container = av.open(str(path)) if source is None else av.open(source, format="mp4")
+                try:
+                    stream = container.streams.video[0]
+                    stream.codec_context.thread_count = 1
+                    if stream.average_rate != 30 or (stream.frames and stream.frames != frame_count):
+                        raise ValueError(f"{path}: expected {frame_count} frames at 30 fps")
+                except BaseException:
+                    container.close()
+                    raise
+            except BaseException:
+                if source is not None:
+                    source.close()
+                raise
             if len(self.videos) >= 8:
-                _, (old, _) = self.videos.popitem(last=False)
+                _, (old, _, old_source) = self.videos.popitem(last=False)
                 old.close()
-        self.videos[path] = container, stream
+                if old_source is not None:
+                    old_source.close()
+        self.videos[path] = container, stream, source
         pts = (stream.start_time or 0) + round(index / (30 * stream.time_base))
         container.seek(pts, stream=stream, backward=True)
         for frame in container.decode(stream):

@@ -1,4 +1,4 @@
-"""Extract complete YAM episodes from an ABC release tar, including a partial download."""
+"""Recover complete YAM episodes from an ABC release tar, including a partial download."""
 
 import argparse
 from collections import defaultdict
@@ -56,19 +56,34 @@ def find_episodes(archive, end, task):
     return splits
 
 
-def extract(archive, splits, output, manifest):
+def recover(archive, splits, output, manifest, index_only):
     if output.exists():
         raise ValueError(f"{output} already exists. Choose a new output directory.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / "recovered"
-        for split, episodes in splits.items():
-            for episode, files in episodes.items():
-                folder = staged / f"{split}_real" / episode
-                folder.mkdir(parents=True)
-                for name, member in files.items():
-                    with archive.extractfile(member) as source, (folder / name).open("wb") as target:
-                        shutil.copyfileobj(source, target, length=1024 * 1024)
+        staged.mkdir()
+        if index_only:
+            index = {
+                "archive": os.path.relpath(Path(manifest["archive"]).resolve(), output.resolve()),
+                "snapshot_bytes": manifest["snapshot_bytes"],
+                "members": {
+                    split: {
+                        episode: {name: [member.offset_data, member.size] for name, member in files.items()}
+                        for episode, files in episodes.items()
+                    }
+                    for split, episodes in splits.items()
+                },
+            }
+            (staged / "archive_index.json").write_text(json.dumps(index) + "\n")
+        else:
+            for split, episodes in splits.items():
+                for episode, files in episodes.items():
+                    folder = staged / f"{split}_real" / episode
+                    folder.mkdir(parents=True)
+                    for name, member in files.items():
+                        with archive.extractfile(member) as source, (folder / name).open("wb") as target:
+                            shutil.copyfileobj(source, target, length=1024 * 1024)
         (staged / "recovery.json").write_text(json.dumps(manifest, indent=2) + "\n")
         staged.rename(output)
 
@@ -79,6 +94,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("data/bottles-recovered"))
     parser.add_argument("--task", default=TASK)
     parser.add_argument("--dry-run", action="store_true", help="Count episodes without extracting")
+    parser.add_argument("--index-only", action="store_true", help="Read episodes in place during training")
     args = parser.parse_args()
 
     with args.archive.open("rb") as source:
@@ -109,7 +125,7 @@ def main():
             if not train or not val:
                 parser.error("Too few complete episodes for training and validation. Download more of the archive.")
             if not args.dry_run:
-                extract(archive, splits, args.out, manifest)
+                recover(archive, splits, args.out, manifest, args.index_only)
                 print(f"Recovered dataset at {args.out}", flush=True)
 
 
