@@ -1,0 +1,73 @@
+"""Exercise ABC-format loading, ACT training, resume, and benchmarking on CPU."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import av
+import numpy as np
+
+TASK = "put_the_plastic_bottles_in_the_bin"
+
+
+def make_episode(root, split, color):
+    episode = root / f"{split}_real" / f"episode_{split}"
+    episode.mkdir(parents=True)
+    rows = np.arange(4 * 28, dtype="<f8").reshape(4, 28) / 100
+    rows.tofile(episode / "states_actions.bin")
+    (episode / "episode_metadata.json").write_text(
+        json.dumps({"task_name": TASK, "num_steps": 4, "cameras": ["top", "left", "right"]})
+    )
+    with av.open(str(episode / "combined_camera-images-rgb.mp4"), "w") as video:
+        stream = video.add_stream("libx264", rate=30)
+        stream.width, stream.height = 64, 192
+        stream.pix_fmt = "yuv420p"
+        for i in range(len(rows)):
+            pixels = np.full((stream.height, stream.width, 3), color + 10 * i, dtype=np.uint8)
+            frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+            video.mux(stream.encode(frame))
+        video.mux(stream.encode())
+
+
+def run(root, *args):
+    subprocess.run(
+        [sys.executable, "-m", "act_looped", *args, "--data", str(root),
+         "--device", "cpu", "--batch-size", "1", "--workers", "0"],
+        check=True,
+        env={**os.environ, "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"},
+    )
+
+
+def main():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        make_episode(root, "train", 20)
+        make_episode(root, "val", 80)
+        common = ("--chunk", "3", "--image-size", "64", "--depth", "2",
+                  "--eval-samples", "4", "--no-pretrained")
+        checkpoints = []
+        for variant in ("act", "deep", "looped"):
+            output = root / variant
+            launch = ("train", "--variant", variant, "--out", str(output), *common)
+            if variant == "looped":
+                run(root, *launch, "--steps", "1")
+                run(root, *launch, "--steps", "2", "--resume")
+            else:
+                run(root, *launch, "--steps", "2")
+            checkpoints.append(str(output / "last.pt"))
+        result = root / "result.json"
+        run(root, "benchmark", *checkpoints, "--samples", "4", "--out", str(result))
+        act, deep, looped = json.loads(result.read_text())
+        assert act["decoder_parameters"] == looped["decoder_parameters"] < deep["decoder_parameters"]
+        assert [item["decoder_depth"] for item in (act, deep, looped)] == [1, 2, 2]
+        for item in (act, deep, looped):
+            assert item["step"] == 2
+            assert item["val_count_by_offset"] == [4, 3, 2]
+            assert item["inference_ms_p50"] > 0
+
+
+if __name__ == "__main__":
+    main()
