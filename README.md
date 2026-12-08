@@ -26,19 +26,25 @@ python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_
 
 ## Get ABC data
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Use the official ABC release downloader pinned to the ABC revision referenced by `vovw/abc-act`. The preview is a small download for a smoke run. The second command fetches the full **real** bottle-placement release into its own root.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Use the official ABC release downloader pinned to the ABC revision referenced by `vovw/abc-act`. Use the preview for a smoke run or fetch the full real-robot archive for the benchmark.
 
 ```bash
-mkdir -p vendor data
-git clone https://github.com/amazon-far/abc.git vendor/abc
-git -C vendor/abc checkout 6c467cebcecf16a4dce79e6fd87a7ca2281c3ef0
-
-(cd vendor/abc && uv run --no-project --with tyro python prepare.py --cache ../../data/preview)
-
-(cd vendor/abc && uv run --no-project --with tyro python -c 'from pathlib import Path; from prepare import FULL_TARS, fetch_tars; root = Path("../../data/bottles"); root.mkdir(parents=True, exist_ok=True); fetch_tars(root, [key for key in FULL_TARS if key.endswith("_real.tar")], skip_extract=False)')
+bash scripts/fetch_abc.sh preview
+bash scripts/fetch_abc.sh full
 ```
 
 Each data root contains `train_real/` and `val_real/` episode folders with metadata, aligned state/action rows, and stacked camera MP4s. Training filters to `put_the_plastic_bottles_in_the_bin` and computes normalization from the training split. Camera streams are decoded on demand by the data loader. For another ABC-130K task, accept the gated dataset terms, set `HF_TOKEN` in your environment, and use ABC's [official task exporter](https://github.com/amazon-far/abc/blob/main/abc_minimal/README.md#exporting-a-task-from-abc-130k). Pass the resulting cache root as `--data` and the metadata task name as `--task`.
+
+### Recover a partial download
+
+If you already started downloading the real-robot archive, recover just the complete bottle-placement episodes that are present. The first command counts them without extracting. The second writes a separate dataset and leaves the archive available for resuming.
+
+```bash
+python scripts/recover_abc.py data/bottles/bottles_in_bin_real.tar.part --dry-run
+python scripts/recover_abc.py data/bottles/bottles_in_bin_real.tar.part
+```
+
+If the download finished, pass the `.tar` path. Use `--data data/bottles-recovered` for all training and benchmark commands below. If the recovered prefix contains no official validation episodes, the script holds out about 10% of the recovered training episodes by episode ID, with a minimum of one. Save `recovery.json` with benchmark results to record the episode IDs and validation source.
 
 ## Smoke run
 
