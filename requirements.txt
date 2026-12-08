@@ -1,0 +1,4 @@
+lerobot==0.4.4
+torchcodec==0.6.0
+av>=15,<16
+numpy>=1.26,<3
