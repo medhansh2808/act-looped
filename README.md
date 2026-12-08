@@ -12,7 +12,7 @@ The loop carries the action-query activations from pass to pass and cross-attend
 
 ## Set up a 4090
 
-From the repository root on Linux, with Python 3.12, Git, and an NVIDIA driver that supports the CUDA 12.8 PyTorch wheels:
+From the repository root on Linux, with Python 3.12, Git, FFmpeg, and an NVIDIA driver that supports the CUDA 12.8 PyTorch wheels:
 
 ```bash
 python3.12 -m venv .venv

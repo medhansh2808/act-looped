@@ -17,3 +17,12 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m pip check
       - run: python tests/smoke.py
+      - uses: astral-sh/setup-uv@v5
+      - run: bash scripts/fetch_abc.sh preview
+      - run: >-
+          python -m act_looped train --data data/preview --variant looped --out runs/preview
+          --device cpu --batch-size 1 --workers 0 --steps 1 --image-size 64
+          --eval-samples 2 --no-pretrained
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
