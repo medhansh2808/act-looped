@@ -26,12 +26,12 @@ def image_key(camera):
     return f"observation.images.{camera}"
 
 
-def episode_files(root, split):
+def episode_files(root, split, domain):
     index_path = root / "archive_index.json"
-    if index_path.is_file():
+    if domain == "real" and index_path.is_file():
         yield from indexed_episodes(index_path, split)
     else:
-        folder = root / f"{split}_real"
+        folder = root / f"{split}_{domain}"
         for path in sorted(folder.glob("*/episode_metadata.json")):
             yield (
                 path.parent.name, path, path.with_name("states_actions.bin"),
@@ -46,7 +46,7 @@ class Episodes(Dataset):
         self.records = []
         self.videos = OrderedDict()
         digest = hashlib.sha256()
-        for episode, path, table, video in episode_files(root, split):
+        for episode, path, table, video in episode_files(root, split, config.get("data_domain", "real")):
             metadata_bytes = path.read_bytes()
             metadata = json.loads(metadata_bytes)
             if metadata.get("task_name") != config["task"]:
@@ -163,7 +163,8 @@ class Normalize:
     def __call__(self, raw):
         batch = {key: value.to(self.device, non_blocking=True) for key, value in raw.items()}
         for key, prefix in ((STATE, "state"), (ACTION, "action")):
-            batch[key] = (batch[key] - self.stats[f"{prefix}_mean"]) / self.stats[f"{prefix}_std"]
+            if key in batch:
+                batch[key] = (batch[key] - self.stats[f"{prefix}_mean"]) / self.stats[f"{prefix}_std"]
         for camera in self.cameras:
             key = image_key(camera)
             image = batch[key].float().div_(255)

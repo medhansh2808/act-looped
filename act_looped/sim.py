@@ -1,0 +1,138 @@
+"""Evaluate ACT checkpoints in the live ABC bottle-placement simulator."""
+
+from fractions import Fraction
+import json
+import os
+import sys
+
+import av
+import numpy as np
+import torch
+
+from .data import CAMERAS, DIM, STATE, Normalize, image_key
+from .model import load_policy
+from .video import WIDTH, draw_cameras, label
+
+
+TASK = "put_plastic_bottles_in_bin"
+VIDEO_HEIGHT = 320
+
+
+@torch.inference_mode()
+def predict(model, observation, normalize, cameras, device):
+    raw = {STATE: torch.from_numpy(observation["state"]).unsqueeze(0)}
+    for name in cameras:
+        raw[image_key(name)] = torch.from_numpy(observation["images"][name]).unsqueeze(0)
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        actions = model.predict_action_chunk(normalize(raw))[0].float()
+    actions = actions * normalize.stats["action_std"] + normalize.stats["action_mean"]
+    if actions.ndim != 2 or actions.shape[1] != DIM or not torch.isfinite(actions).all().item():
+        raise ValueError("Policy produced invalid simulator actions")
+    actions[:, [6, 13]] = actions[:, [6, 13]].clamp(0, 1)
+    return actions.cpu().numpy()
+
+
+def record_frame(output, stream, obs, seed, step, score):
+    frame = np.full((VIDEO_HEIGHT, WIDTH, 3), (18, 24, 36), dtype=np.uint8)
+    images = [obs["images"][name].transpose(1, 2, 0) for name in CAMERAS]
+    draw_cameras(frame, np.concatenate(images, axis=0), range(len(images)), len(images), CAMERAS)
+    label(frame, f"ABC MuJoCo  |  Live ACT rollout  |  Seed {seed}", 20, 28, size=0.7)
+    placed = score["num_bottles_in_bin"]
+    total = score["num_active_bottles"]
+    label(frame, f"Step {step}   |   Bottles in bin {placed}/{total}", 20, 50)
+    for packet in stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")):
+        output.mux(packet)
+
+
+def rollout(env, model, normalize, cameras, args, device, execute, seed):
+    env.forget_arm_state()
+    obs, _ = env.reset(seed=seed, randomize=True, options={
+        "randomization": {"bottle_count": args.bottles},
+    })
+    initial = env.evaluate_task().to_info(squeeze=True)
+    score = initial
+    path = args.out / f"seed_{seed:03d}.mp4"
+    temporary = path.with_suffix(".tmp.mp4")
+    video_rate = Fraction(30, args.video_every)
+    try:
+        with av.open(str(temporary), "w") as output:
+            stream = output.add_stream("libx264", rate=video_rate, options={"preset": "fast", "crf": "21"})
+            stream.width, stream.height = WIDTH, VIDEO_HEIGHT
+            stream.pix_fmt = "yuv420p"
+            record_frame(output, stream, obs, seed, 0, initial)
+            max_placed = initial["num_bottles_in_bin"]
+            for step in range(1, args.max_steps + 1):
+                offset = (step - 1) % execute
+                if offset == 0:
+                    chunk = predict(model, obs, normalize, cameras, device)
+                record = step % args.video_every == 0
+                obs, reward, terminated, truncated, info = env.step(
+                    chunk[offset], render_obs=record or step % execute == 0,
+                )
+                score = info["task_eval"]
+                max_placed = max(max_placed, score["num_bottles_in_bin"])
+                if record or terminated or truncated:
+                    frame_obs = env.get_obs() if obs is None else obs
+                    record_frame(output, stream, frame_obs, seed, step, score)
+                if terminated or truncated:
+                    break
+            for packet in stream.encode():
+                output.mux(packet)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "seed": seed, "steps": step, "success": bool(score["success"]),
+        "reward": reward, "bottles": int(score["num_active_bottles"]),
+        "bottles_in_bin": int(score["num_bottles_in_bin"]),
+        "max_bottles_in_bin": int(max_placed), "video": path.name,
+    }
+
+
+def evaluate_sim(args, device):
+    if args.seed < 0:
+        raise ValueError("--seed must be nonnegative")
+    abc_root = args.abc_root.resolve()
+    if not (abc_root / "abc_sim" / "__init__.py").is_file():
+        raise ValueError(f"ABC simulator checkout not found at {abc_root}. Run bash scripts/fetch_abc.sh sim.")
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    sys.path.insert(0, str(abc_root))
+    import abc_sim
+
+    model, checkpoint = load_policy(args.checkpoint, device)
+    config = checkpoint["config"]
+    if config["task"] not in (
+        "put_the_plastic_bottles_in_the_bin", "sim_put_the_plastic_bottles_in_the_bin",
+    ):
+        raise ValueError("The closed-loop evaluator supports bottle-placement checkpoints")
+    execute = args.execute_actions or config["chunk"]
+    if execute > config["chunk"]:
+        raise ValueError(f"--execute-actions cannot exceed the trained chunk length {config['chunk']}")
+    normalize = Normalize(checkpoint["stats"], config, device)
+    args.out.mkdir(parents=True, exist_ok=True)
+    worlds = []
+    summary = {
+        "kind": "closed_loop_abc_mujoco",
+        "checkpoint": str(args.checkpoint), "checkpoint_step": checkpoint["step"],
+        "training_domain": config.get("data_domain", "real"), "variant": config["variant"],
+        "task": TASK, "max_steps": args.max_steps, "replan_every": execute,
+        "requested_episodes": args.episodes, "worlds": worlds,
+    }
+    env = abc_sim.make_env(
+        task=TASK, render_cameras=True, camera_height=224, camera_width=224,
+        max_episode_steps=args.max_steps, terminate_on_success=True,
+    )
+    try:
+        for seed in range(args.seed, args.seed + args.episodes):
+            outcome = rollout(env, model, normalize, config["cameras"], args, device, execute, seed)
+            worlds.append(outcome)
+            summary["episodes_completed"] = len(worlds)
+            summary["successes"] = sum(item["success"] for item in worlds)
+            summary["success_rate"] = summary["successes"] / len(worlds)
+            temp = args.out / "summary.tmp"
+            temp.write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
+            temp.replace(args.out / "summary.json")
+            print(json.dumps(outcome), flush=True)
+            print(f"Success {summary['successes']}/{len(worlds)}", flush=True)
+    finally:
+        env.close()

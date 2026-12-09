@@ -1,6 +1,7 @@
 from lerobot.configs.types import FeatureType, PolicyFeature
 from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.act.modeling_act import ACTPolicy
+import torch
 from torch import nn
 
 from .data import ACTION, DIM, STATE, image_key
@@ -57,3 +58,12 @@ def parameter_counts(model):
         return sum(param.numel() for param in module.parameters() if param.requires_grad)
 
     return {"parameters": count(model), "decoder_parameters": count(model.model.decoder)}
+
+
+def load_policy(path, device):
+    checkpoint = torch.load(path, weights_only=True, map_location="cpu")
+    checkpoint.pop("optimizer", None)
+    model = policy(checkpoint["config"], device)
+    model.load_state_dict(checkpoint.pop("model"))
+    model.eval()
+    return model, checkpoint

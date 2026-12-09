@@ -12,7 +12,7 @@ import torch
 from torch.utils.data import DataLoader, Subset
 
 from .data import ACTION, CAMERAS, DIM, PAD, Episodes, Normalize
-from .model import parameter_counts, policy
+from .model import load_policy, parameter_counts, policy
 
 
 def sync(device):
@@ -121,6 +121,8 @@ def fit(args, device):
         for key in ("variant", "task", "depth", "cameras", "chunk", "image_size", "seed",
                     "batch_size", "pretrained", "lr", "eval_every", "eval_samples")
     }
+    if args.data_domain == "sim":
+        config["data_domain"] = args.data_domain
     train = Episodes(args.data, "train", config)
     val = Episodes(args.data, "val", config)
     if train.ids & val.ids:
@@ -268,13 +270,10 @@ def benchmark(args, device):
 def video(args, device):
     from .video import render_validation
 
-    checkpoint = torch.load(args.checkpoint, weights_only=True, map_location="cpu")
-    checkpoint.pop("optimizer", None)
+    model, checkpoint = load_policy(args.checkpoint, device)
     config = checkpoint["config"]
     val = validation_dataset(args.data, checkpoint)
     normalizer = Normalize(checkpoint["stats"], config, device)
-    model = policy(config, device)
-    model.load_state_dict(checkpoint.pop("model"))
     render_validation(model, checkpoint, val, normalizer, args, device)
 
 
@@ -291,6 +290,7 @@ def main():
     train = commands.add_parser("train")
     bench = commands.add_parser("benchmark")
     videos = commands.add_parser("video", help="Render offline predictions on validation episodes")
+    sim = commands.add_parser("sim", help="Run closed-loop policy rollouts in ABC MuJoCo")
     for command in (train, bench, videos):
         command.add_argument("--data", type=Path, required=True)
         command.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
@@ -298,7 +298,8 @@ def main():
         command.add_argument("--batch-size", type=positive, default=8)
     train.add_argument("--out", type=Path, required=True)
     train.add_argument("--variant", choices=("act", "deep", "looped"), required=True)
-    train.add_argument("--task", default="put_the_plastic_bottles_in_the_bin")
+    train.add_argument("--task")
+    train.add_argument("--data-domain", choices=("real", "sim"), default="real")
     train.add_argument("--depth", type=positive, default=4)
     train.add_argument("--chunk", type=positive, default=20)
     train.add_argument("--cameras", nargs="+", choices=CAMERAS, default=list(CAMERAS))
@@ -320,6 +321,17 @@ def main():
     videos.add_argument("--execute-actions", type=positive)
     videos.add_argument("--out", type=Path, required=True)
     videos.set_defaults(workers=0)
+    sim.add_argument("checkpoint", type=Path)
+    sim.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
+    sim.add_argument("--abc-root", type=Path, default=Path(__file__).resolve().parents[1] / "vendor/abc")
+    sim.add_argument("--out", type=Path, required=True)
+    sim.add_argument("--episodes", type=positive, default=5)
+    sim.add_argument("--seed", type=int, default=0)
+    sim.add_argument("--max-steps", type=positive, default=2100)
+    sim.add_argument("--execute-actions", type=positive)
+    sim.add_argument("--bottles", type=int, choices=range(2, 7), default=4)
+    sim.add_argument("--video-every", type=positive, default=2)
+    sim.set_defaults(workers=0)
     args = parser.parse_args()
     if args.workers < 0:
         parser.error("--workers must be nonnegative")
@@ -331,11 +343,18 @@ def main():
     if device.type == "cuda":
         torch.set_float32_matmul_precision("high")
     if args.command == "train":
+        if args.task is None:
+            prefix = "sim_" if args.data_domain == "sim" else ""
+            args.task = prefix + "put_the_plastic_bottles_in_the_bin"
         fit(args, device)
     elif args.command == "benchmark":
         benchmark(args, device)
-    else:
+    elif args.command == "video":
         video(args, device)
+    else:
+        from .sim import evaluate_sim
+
+        evaluate_sim(args, device)
 
 
 if __name__ == "__main__":

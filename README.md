@@ -70,9 +70,30 @@ The defaults use batch size 8, 160×160 images, four loader workers, CUDA BF16 a
 
 Use matched-update `last.pt` checkpoints for the primary comparison. Repeat the experiment with multiple paired seeds and report variation across them. For a loop-depth sweep, insert `--loop-depths 1 2 4 6 8` after the checkpoint paths. The trainer optimizes the configured depth, so each other evaluation depth is an ablation of the same trained checkpoint.
 
-The benchmark reports masked validation MAE in normalized units, raw joint-angle and gripper errors, MAE by chunk offset, parameter counts, training throughput and peak allocated VRAM, and batch-one p50/p95 forward latency after warmup. Inference uses the ACT zero prior latent. The latency measurement starts with normalized tensors on the device and includes policy forward and GPU synchronization. This is an offline benchmark of recorded actions. Closed-loop simulator and real-robot success are outside this first experiment.
+The benchmark reports masked validation MAE in normalized units, raw joint-angle and gripper errors, MAE by chunk offset, parameter counts, training throughput and peak allocated VRAM, and batch-one p50/p95 forward latency after warmup. Inference uses the ACT zero prior latent. The latency measurement starts with normalized tensors on the device and includes policy forward and GPU synchronization. These metrics measure action error on demonstration observations.
 
-### Evaluate one checkpoint and render videos
+### Closed-loop simulation
+
+```bash
+python -m pip install 'mujoco~=3.8.0'
+bash scripts/fetch_abc.sh sim
+python -m act_looped sim runs/looped/last.pt \
+  --out runs/looped/sim --episodes 5
+```
+
+The simulator command downloads about 46 MB of scene assets. The policy observes the three live simulated cameras and joint state. MuJoCo applies the predicted joint and gripper commands, then produces the next observation. By default each seed starts a fresh randomized four-bottle scene, replans every trained chunk, and stops when ABC's evaluator reports that all bottles are in the bin or the 2,100-action limit is reached. Each run writes `summary.json` and one MP4 per seed. Reuse the same seeds, action budget, and replanning interval for model comparisons.
+
+The real ABC checkpoint can run in sim as a real-to-sim transfer test. To train a separate policy on ABC's simulated bottle-placement demonstrations, use:
+
+```bash
+bash scripts/fetch_abc.sh sim-data
+python -m act_looped train --data data/bottles-sim --data-domain sim \
+  --variant looped --out runs/looped-sim-data
+```
+
+`sim-data` downloads the task's separate simulated demonstrations into `train_sim` and `val_sim`. The [upstream manifest](https://abc-data.timehorizons.org/dataset/sim_224/manifest.json) lists a 14.1 GB archive with 5,588 training and 287 validation episodes. Pass an absolute cache path as the second argument to store them on another disk, and use that path as `--data`.
+
+### Offline replay videos
 
 ```bash
 python -m act_looped benchmark --data data/bottles --samples 2048 \

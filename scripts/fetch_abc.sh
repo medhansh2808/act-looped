@@ -4,8 +4,9 @@ cd "$(dirname "$0")/.."
 
 mode="${1:-preview}"
 case "$mode" in
-    preview|full) ;;
-    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full]" >&2; exit 2 ;;
+    preview|full|sim) ;;
+    sim-data) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
+    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data [cache-dir]]" >&2; exit 2 ;;
 esac
 
 revision=6c467cebcecf16a4dce79e6fd87a7ca2281c3ef0
@@ -18,6 +19,11 @@ cd vendor/abc
 
 if [[ "$mode" == preview ]]; then
     uv run --no-project --python 3.12 --with tyro python prepare.py --cache ../../data/preview
+elif [[ "$mode" == sim ]]; then
+    uv run --no-project --python 3.12 --with tyro python prepare.py --sim-task put_plastic_bottles_in_bin
+elif [[ "$mode" == sim-data ]]; then
+    uv run --no-project --python 3.12 --with tyro python prepare.py \
+        --sim-data sim_put_the_plastic_bottles_in_the_bin --cache "$sim_cache"
 else
     uv run --no-project --python 3.12 --with tyro python - <<'PY'
 from pathlib import Path
