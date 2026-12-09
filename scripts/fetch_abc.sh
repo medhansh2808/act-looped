@@ -35,15 +35,16 @@ elif [[ "$mode" == sim-index ]]; then
 from pathlib import Path
 import sys
 
-from prepare import download_url, fetch_sim_data_manifest, verify_sha256
+from prepare import download_url, verify_sha256
 
 root = Path(sys.argv[1])
-root.mkdir(parents=True, exist_ok=True)
-name = "sim_put_the_plastic_bottles_in_the_bin"
-task = fetch_sim_data_manifest(root)["tasks"][name]
+# Pinned to the bottle-placement v3 entry in ABC's sim_224 manifest.
+url = "https://abc-data.timehorizons.org/dataset/sim_224/sim_put_the_plastic_bottles_in_the_bin_v3.tar"
+size = 14_125_608_960
+sha256 = "af7701e910c0f1fcb796b0aef06e19aada1813b85c4a4be20934138471fe5d5a"
 archive = root / "bottles-sim.tar"
-download_url(task["uri"], archive, expected=task["bytes"])
-verify_sha256(archive, task["sha256"], name)
+download_url(url, archive, expected=size)
+verify_sha256(archive, sha256, archive.name)
 PY
     if [[ ! -f "$sim_cache/index/archive_index.json" ]]; then
         python3 "$project_root/scripts/recover_abc.py" "$sim_cache/bottles-sim.tar" \
