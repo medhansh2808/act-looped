@@ -216,6 +216,13 @@ def fit(args, device):
         started = perf_counter()
 
 
+def validation_dataset(root, checkpoint):
+    dataset = Episodes(root, "val", checkpoint["config"])
+    if dataset.signature != checkpoint["signatures"]["val"]:
+        raise ValueError(f"{root}: validation episode snapshot differs from training")
+    return dataset
+
+
 def benchmark(args, device):
     rows = []
     reference = None
@@ -227,9 +234,7 @@ def benchmark(args, device):
         if reference is not None and matched != reference:
             raise ValueError(f"{path}: checkpoint settings or data do not match")
         reference = matched
-        val = Episodes(args.data, "val", config)
-        if val.signature != checkpoint["signatures"]["val"]:
-            raise ValueError(f"{path}: validation episode snapshot differs from training")
+        val = validation_dataset(args.data, checkpoint)
         loader = validation_loader(val, args.samples, args, device)
         normalizer = Normalize(checkpoint["stats"], config, device)
         model = policy(config, device)
@@ -260,6 +265,19 @@ def benchmark(args, device):
         args.out.write_text(json.dumps(rows, indent=2, allow_nan=False) + "\n")
 
 
+def video(args, device):
+    from .video import render_validation
+
+    checkpoint = torch.load(args.checkpoint, weights_only=True, map_location="cpu")
+    checkpoint.pop("optimizer", None)
+    config = checkpoint["config"]
+    val = validation_dataset(args.data, checkpoint)
+    normalizer = Normalize(checkpoint["stats"], config, device)
+    model = policy(config, device)
+    model.load_state_dict(checkpoint.pop("model"))
+    render_validation(model, checkpoint, val, normalizer, args, device)
+
+
 def positive(value):
     number = int(value)
     if number < 1:
@@ -272,7 +290,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     train = commands.add_parser("train")
     bench = commands.add_parser("benchmark")
-    for command in (train, bench):
+    videos = commands.add_parser("video", help="Render offline predictions on validation episodes")
+    for command in (train, bench, videos):
         command.add_argument("--data", type=Path, required=True)
         command.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
         command.add_argument("--workers", type=int, default=4)
@@ -296,6 +315,11 @@ def main():
     bench.add_argument("--samples", type=positive, default=2048)
     bench.add_argument("--loop-depths", type=positive, nargs="+")
     bench.add_argument("--out", type=Path)
+    videos.add_argument("checkpoint", type=Path)
+    videos.add_argument("--episodes", type=positive, default=3)
+    videos.add_argument("--execute-actions", type=positive)
+    videos.add_argument("--out", type=Path, required=True)
+    videos.set_defaults(workers=0)
     args = parser.parse_args()
     if args.workers < 0:
         parser.error("--workers must be nonnegative")
@@ -308,8 +332,10 @@ def main():
         torch.set_float32_matmul_precision("high")
     if args.command == "train":
         fit(args, device)
-    else:
+    elif args.command == "benchmark":
         benchmark(args, device)
+    else:
+        video(args, device)
 
 
 if __name__ == "__main__":

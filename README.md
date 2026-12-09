@@ -72,6 +72,17 @@ Use matched-update `last.pt` checkpoints for the primary comparison. Repeat the 
 
 The benchmark reports masked validation MAE in normalized units, raw joint-angle and gripper errors, MAE by chunk offset, parameter counts, training throughput and peak allocated VRAM, and batch-one p50/p95 forward latency after warmup. Inference uses the ACT zero prior latent. The latency measurement starts with normalized tensors on the device and includes policy forward and GPU synchronization. This is an offline benchmark of recorded actions. Closed-loop simulator and real-robot success are outside this first experiment.
 
+### Evaluate one checkpoint and render videos
+
+```bash
+python -m act_looped benchmark --data data/bottles --samples 2048 \
+  --out runs/looped/eval.json runs/looped/last.pt
+python -m act_looped video --data data/bottles --episodes 3 \
+  --out runs/looped/videos runs/looped/last.pt
+```
+
+Use the same dataset path used for training. The videos show recorded validation footage and overlay the policy's predicted joint and gripper commands against the recorded commands. The policy predicts a chunk from the recorded observation every 20 frames by default. Set `--execute-actions` to choose a shorter interval. The camera footage always follows the recorded demonstration. `summary.json` reports action errors for the videos under this replanning schedule.
+
 ## References
 
 - [Original ACT paper and implementation](https://github.com/tonyzhaozh/act)

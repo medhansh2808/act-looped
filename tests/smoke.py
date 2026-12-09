@@ -84,6 +84,15 @@ def main():
             assert item["step"] == 2
             assert item["val_count_by_offset"] == [4, 3, 2]
             assert item["inference_ms_p50"] > 0
+        videos = root / "videos"
+        run(indexed, "video", checkpoints[-1], "--episodes", "1", "--out", str(videos))
+        replay = json.loads((videos / "summary.json").read_text())
+        assert replay["kind"] == "offline_demonstration_replay"
+        assert replay["replan_every"] == 3
+        episode = replay["episodes"][0]
+        assert episode["frames"] == 4
+        with av.open(str(videos / episode["video"])) as media:
+            assert sum(1 for _ in media.decode(video=0)) == 4
 
 
 if __name__ == "__main__":
