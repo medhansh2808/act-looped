@@ -86,12 +86,12 @@ The simulator command downloads about 46 MB of scene assets. The policy observes
 The real ABC checkpoint can run in sim as a real-to-sim transfer test. To train a separate policy on ABC's simulated bottle-placement demonstrations, use:
 
 ```bash
-bash scripts/fetch_abc.sh sim-data
-python -m act_looped train --data data/bottles-sim --data-domain sim \
+bash scripts/fetch_abc.sh sim-index
+python -m act_looped train --data data/bottles-sim-indexed/index --data-domain sim \
   --variant looped --out runs/looped-sim-data
 ```
 
-`sim-data` downloads the task's separate simulated demonstrations into `train_sim` and `val_sim`. The [upstream manifest](https://abc-data.timehorizons.org/dataset/sim_224/manifest.json) lists a 14.1 GB archive with 5,588 training and 287 validation episodes. Pass an absolute cache path as the second argument to store them on another disk, and use that path as `--data`.
+`sim-index` downloads and verifies the task archive, then indexes it in place. The [upstream manifest](https://abc-data.timehorizons.org/dataset/sim_224/manifest.json) lists 14.1 GB, 5,588 training episodes, and 287 validation episodes. Pass an absolute cache path as the second argument to store the archive there and use that path's `index` subdirectory as `--data`. The `sim-data` mode writes conventional extracted `train_sim` and `val_sim` folders.
 
 ### Offline replay videos
 

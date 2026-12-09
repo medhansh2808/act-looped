@@ -28,8 +28,8 @@ def image_key(camera):
 
 def episode_files(root, split, domain):
     index_path = root / "archive_index.json"
-    if domain == "real" and index_path.is_file():
-        yield from indexed_episodes(index_path, split)
+    if index_path.is_file():
+        yield from indexed_episodes(index_path, split, domain)
     else:
         folder = root / f"{split}_{domain}"
         for path in sorted(folder.glob("*/episode_metadata.json")):

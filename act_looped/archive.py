@@ -68,8 +68,10 @@ class ArchiveMember:
         return data
 
 
-def indexed_episodes(index_path, split):
+def indexed_episodes(index_path, split, domain):
     index = json.loads(index_path.read_text())
+    if index.get("data_domain", "real") != domain:
+        raise ValueError(f"Data domain {domain!r} does not match the archive index at {index_path}")
     path = index_path.parent / index["archive"]
     if not path.exists() and path.suffix == ".part":
         path = path.with_suffix("")

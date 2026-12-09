@@ -3,10 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mode="${1:-preview}"
+project_root="$PWD"
 case "$mode" in
     preview|full|sim) ;;
     sim-data) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
-    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data [cache-dir]]" >&2; exit 2 ;;
+    sim-index) sim_cache="$(realpath -m "${2:-data/bottles-sim-indexed}")" ;;
+    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data [cache-dir]|sim-index [cache-dir]]" >&2; exit 2 ;;
 esac
 
 revision=6c467cebcecf16a4dce79e6fd87a7ca2281c3ef0
@@ -24,6 +26,29 @@ elif [[ "$mode" == sim ]]; then
 elif [[ "$mode" == sim-data ]]; then
     uv run --no-project --python 3.12 --with tyro python prepare.py \
         --sim-data sim_put_the_plastic_bottles_in_the_bin --cache "$sim_cache"
+elif [[ "$mode" == sim-index ]]; then
+    if [[ -f "$sim_cache/index/archive_index.json" && -f "$sim_cache/bottles-sim.tar" ]]; then
+        printf 'ABC simulation dataset ready at %s\n' "$sim_cache/index"
+        exit 0
+    fi
+    uv run --no-project --python 3.12 --with tyro python - "$sim_cache" <<'PY'
+from pathlib import Path
+import sys
+
+from prepare import download_url, fetch_sim_data_manifest, verify_sha256
+
+root = Path(sys.argv[1])
+root.mkdir(parents=True, exist_ok=True)
+name = "sim_put_the_plastic_bottles_in_the_bin"
+task = fetch_sim_data_manifest(root)["tasks"][name]
+archive = root / "bottles-sim.tar"
+download_url(task["uri"], archive, expected=task["bytes"])
+verify_sha256(archive, task["sha256"], name)
+PY
+    if [[ ! -f "$sim_cache/index/archive_index.json" ]]; then
+        python3 "$project_root/scripts/recover_abc.py" "$sim_cache/bottles-sim.tar" \
+            --data-domain sim --index-only --out "$sim_cache/index"
+    fi
 else
     uv run --no-project --python 3.12 --with tyro python - <<'PY'
 from pathlib import Path

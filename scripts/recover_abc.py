@@ -66,6 +66,7 @@ def recover(archive, splits, output, manifest, index_only):
         if index_only:
             index = {
                 "archive": os.path.relpath(Path(manifest["archive"]).resolve(), output.resolve()),
+                "data_domain": manifest["data_domain"],
                 "snapshot_bytes": manifest["snapshot_bytes"],
                 "members": {
                     split: {
@@ -79,7 +80,7 @@ def recover(archive, splits, output, manifest, index_only):
         else:
             for split, episodes in splits.items():
                 for episode, files in episodes.items():
-                    folder = staged / f"{split}_real" / episode
+                    folder = staged / f"{split}_{manifest['data_domain']}" / episode
                     folder.mkdir(parents=True)
                     for name, member in files.items():
                         with archive.extractfile(member) as source, (folder / name).open("wb") as target:
@@ -92,15 +93,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--out", type=Path, default=Path("data/bottles-recovered"))
-    parser.add_argument("--task", default=TASK)
+    parser.add_argument("--task")
+    parser.add_argument("--data-domain", choices=("real", "sim"), default="real")
     parser.add_argument("--dry-run", action="store_true", help="Count episodes without extracting")
     parser.add_argument("--index-only", action="store_true", help="Read episodes in place during training")
     args = parser.parse_args()
+    task = args.task or ("sim_" + TASK if args.data_domain == "sim" else TASK)
 
     with args.archive.open("rb") as source:
         end = os.fstat(source.fileno()).st_size
         with tarfile.open(fileobj=source, mode="r:") as archive:
-            splits = find_episodes(archive, end, args.task)
+            splits = find_episodes(archive, end, task)
             train, val = splits["train"], splits["val"]
             if train.keys() & val.keys():
                 parser.error("The recovered training and validation sets share episode IDs")
@@ -115,7 +118,8 @@ def main():
             manifest = {
                 "archive": str(args.archive),
                 "snapshot_bytes": end,
-                "task": args.task,
+                "task": task,
+                "data_domain": args.data_domain,
                 "validation": validation if val else None,
                 "episode_counts": {split: len(episodes) for split, episodes in splits.items()},
                 "episode_ids": {split: sorted(episodes) for split, episodes in splits.items()},
