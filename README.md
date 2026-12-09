@@ -93,6 +93,8 @@ python -m act_looped train --data data/bottles-sim-indexed/index --data-domain s
 
 `sim-index` downloads and verifies the task archive, then indexes it in place. The [upstream manifest](https://abc-data.timehorizons.org/dataset/sim_224/manifest.json) lists 14.1 GB, 5,588 training episodes, and 287 validation episodes. Pass an absolute cache path as the second argument to store the archive there and use that path's `index` subdirectory as `--data`. The `sim-data` mode writes conventional extracted `train_sim` and `val_sim` folders.
 
+For a 100-demo pilot, stop any active full download and run `bash scripts/fetch_abc.sh sim-pilot data/bottles-sim`. It resumes the partial archive in that directory and stops once 100 complete training demonstrations are available. Use `--data data/bottles-sim/pilot-100 --data-domain sim`. The pilot keeps 90 demos for training and uses a fixed 10-demo holdout from the same archive prefix. The saved partial archive can later be resumed with `sim-index` and the same directory.
+
 ### Offline replay videos
 
 ```bash

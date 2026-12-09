@@ -8,8 +8,17 @@ case "$mode" in
     preview|full|sim) ;;
     sim-data) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
     sim-index) sim_cache="$(realpath -m "${2:-data/bottles-sim-indexed}")" ;;
-    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data [cache-dir]|sim-index [cache-dir]]" >&2; exit 2 ;;
+    sim-pilot) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
+    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data|sim-index|sim-pilot] [cache-dir]" >&2; exit 2 ;;
 esac
+
+# Pinned to the bottle-placement v3 entry in ABC's sim_224 manifest.
+sim_url=https://abc-data.timehorizons.org/dataset/sim_224/sim_put_the_plastic_bottles_in_the_bin_v3.tar
+sim_size=14125608960
+sim_sha256=af7701e910c0f1fcb796b0aef06e19aada1813b85c4a4be20934138471fe5d5a
+if [[ "$mode" == sim-pilot ]]; then
+    exec python3 "$project_root/scripts/fetch_sim_pilot.py" "$sim_cache" "$sim_url" "$sim_size"
+fi
 
 revision=6c467cebcecf16a4dce79e6fd87a7ca2281c3ef0
 if [[ ! -d vendor/abc/.git ]]; then
@@ -31,19 +40,17 @@ elif [[ "$mode" == sim-index ]]; then
         printf 'ABC simulation dataset ready at %s\n' "$sim_cache/index"
         exit 0
     fi
-    uv run --no-project --python 3.12 --with tyro python - "$sim_cache" <<'PY'
+    uv run --no-project --python 3.12 --with tyro python - \
+        "$sim_cache" "$sim_url" "$sim_size" "$sim_sha256" <<'PY'
 from pathlib import Path
 import sys
 
 from prepare import download_url, verify_sha256
 
 root = Path(sys.argv[1])
-# Pinned to the bottle-placement v3 entry in ABC's sim_224 manifest.
-url = "https://abc-data.timehorizons.org/dataset/sim_224/sim_put_the_plastic_bottles_in_the_bin_v3.tar"
-size = 14_125_608_960
-sha256 = "af7701e910c0f1fcb796b0aef06e19aada1813b85c4a4be20934138471fe5d5a"
+url, size, sha256 = sys.argv[2:]
 archive = root / "bottles-sim.tar"
-download_url(url, archive, expected=size)
+download_url(url, archive, expected=int(size))
 verify_sha256(archive, sha256, archive.name)
 PY
     if [[ ! -f "$sim_cache/index/archive_index.json" ]]; then
