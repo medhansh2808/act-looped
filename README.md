@@ -81,7 +81,7 @@ python -m act_looped sim runs/looped/last.pt \
   --out runs/looped/sim --episodes 5
 ```
 
-The simulator command downloads about 46 MB of scene assets. The policy observes the three live simulated cameras and joint state. MuJoCo applies the predicted joint and gripper commands, then produces the next observation. By default each seed starts a fresh randomized four-bottle scene, replans every trained chunk, and stops when ABC's evaluator reports that all bottles are in the bin or the 2,100-action limit is reached. Each run writes `summary.json` and one MP4 per seed. Reuse the same seeds, action budget, and replanning interval for model comparisons.
+The simulator command downloads about 46 MB of scene assets. The policy observes the three live simulated cameras and joint state. The camera views use the ABC simulation recordings' 224×168 resolution and pass through the same aspect-preserving resize and padding as the training images. MuJoCo applies the predicted joint and gripper commands, then produces the next observation. By default each seed starts a fresh randomized four-bottle scene, replans every trained chunk, and stops when ABC's evaluator reports that all bottles are in the bin or the 2,100-action limit is reached. Each run writes `summary.json` and one MP4 per seed. Reuse the same seeds, action budget, and replanning interval for model comparisons.
 
 The real ABC checkpoint can run in sim as a real-to-sim transfer test. To train a separate policy on ABC's simulated bottle-placement demonstrations, use:
 

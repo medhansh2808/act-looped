@@ -16,6 +16,7 @@ from .video import WIDTH, draw_cameras, label
 
 TASK = "put_plastic_bottles_in_bin"
 VIDEO_HEIGHT = 320
+CAMERA_WIDTH, CAMERA_HEIGHT = 224, 168
 
 
 @torch.inference_mode()
@@ -116,10 +117,11 @@ def evaluate_sim(args, device):
         "checkpoint": str(args.checkpoint), "checkpoint_step": checkpoint["step"],
         "training_domain": config.get("data_domain", "real"), "variant": config["variant"],
         "task": TASK, "max_steps": args.max_steps, "replan_every": execute,
+        "camera_resolution": [CAMERA_WIDTH, CAMERA_HEIGHT],
         "requested_episodes": args.episodes, "worlds": worlds,
     }
     env = abc_sim.make_env(
-        task=TASK, render_cameras=True, camera_height=224, camera_width=224,
+        task=TASK, render_cameras=True, camera_height=CAMERA_HEIGHT, camera_width=CAMERA_WIDTH,
         max_episode_steps=args.max_steps, terminate_on_success=True,
     )
     try:
