@@ -32,7 +32,7 @@ if [[ -f "$run/tuned/last.pt" ]]; then
     tune_init=(--resume)
 fi
 "$python" -u -m act_looped train "${common[@]}" --out "$run/tuned" --rendered-data "$rendered" \
-    --steps 3000 --lr 1e-5 --eval-every 500 --batch-size 16 "${tune_init[@]}"
+    --steps 3000 --lr 1e-5 --eval-every 500 --snapshot-every 1000 --batch-size 16 "${tune_init[@]}"
 
 "$python" -u -m act_looped sim "$run/tuned/last.pt" --episodes 5 --seed 0 \
     --bottles 4 --execute-actions 5 --out "$run/sim"

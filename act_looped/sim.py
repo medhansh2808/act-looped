@@ -1,5 +1,6 @@
 """Evaluate ACT checkpoints in the live ABC bottle-placement simulator."""
 
+from contextlib import nullcontext
 from fractions import Fraction
 import json
 import os
@@ -55,38 +56,42 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
     path = args.out / f"seed_{seed:03d}.mp4"
     temporary = path.with_suffix(".tmp.mp4")
     video_rate = Fraction(30, args.video_every)
+    video = nullcontext() if args.no_video else av.open(str(temporary), "w")
     try:
-        with av.open(str(temporary), "w") as output:
-            stream = output.add_stream("libx264", rate=video_rate, options={"preset": "fast", "crf": "21"})
-            stream.width, stream.height = WIDTH, VIDEO_HEIGHT
-            stream.pix_fmt = "yuv420p"
-            record_frame(output, stream, obs, seed, 0, initial)
+        with video as output:
+            if output is not None:
+                stream = output.add_stream("libx264", rate=video_rate, options={"preset": "fast", "crf": "21"})
+                stream.width, stream.height = WIDTH, VIDEO_HEIGHT
+                stream.pix_fmt = "yuv420p"
+                record_frame(output, stream, obs, seed, 0, initial)
             max_placed = initial["num_bottles_in_bin"]
             for step in range(1, args.max_steps + 1):
                 offset = (step - 1) % execute
                 if offset == 0:
                     chunk = predict(model, obs, normalize, cameras, device)
-                record = step % args.video_every == 0
+                record = output is not None and step % args.video_every == 0
                 obs, reward, terminated, truncated, info = env.step(
                     chunk[offset], render_obs=record or step % execute == 0,
                 )
                 score = info["task_eval"]
                 max_placed = max(max_placed, score["num_bottles_in_bin"])
-                if record or terminated or truncated:
+                if output is not None and (record or terminated or truncated):
                     frame_obs = env.get_obs() if obs is None else obs
                     record_frame(output, stream, frame_obs, seed, step, score)
                 if terminated or truncated:
                     break
-            for packet in stream.encode():
-                output.mux(packet)
-        temporary.replace(path)
+            if output is not None:
+                for packet in stream.encode():
+                    output.mux(packet)
+        if not args.no_video:
+            temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
     return {
         "seed": seed, "steps": step, "success": bool(score["success"]),
         "reward": reward, "bottles": int(score["num_active_bottles"]),
         "bottles_in_bin": int(score["num_bottles_in_bin"]),
-        "max_bottles_in_bin": int(max_placed), "video": path.name,
+        "max_bottles_in_bin": int(max_placed), "video": None if args.no_video else path.name,
     }
 
 

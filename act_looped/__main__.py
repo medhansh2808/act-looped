@@ -233,6 +233,10 @@ def fit(args, device):
         if improved:
             save(payload, output / "best.pt")
         save(payload, last)
+        if args.snapshot_every and step % args.snapshot_every == 0:
+            snapshot = {key: value for key, value in payload.items()
+                        if key not in ("optimizer", "rng_cpu", "rng_cuda")}
+            save(snapshot, output / f"step-{step:06d}.pt")
         model.train()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(device)
@@ -331,6 +335,7 @@ def main():
     train.add_argument("--lr-drop-step", type=positive, help="Reduce the learning rate to 30%% after this update")
     train.add_argument("--log-every", type=positive, default=25)
     train.add_argument("--eval-every", type=positive, default=500)
+    train.add_argument("--snapshot-every", type=positive, help="Keep a model-only checkpoint at this interval")
     train.add_argument("--eval-samples", type=positive, default=512)
     train.add_argument("--pretrained", action=argparse.BooleanOptionalAction, default=True)
     train.add_argument("--resume", action="store_true")
@@ -355,6 +360,7 @@ def main():
     sim.add_argument("--execute-actions", type=positive)
     sim.add_argument("--bottles", type=int, choices=range(2, 7), default=4)
     sim.add_argument("--video-every", type=positive, default=2)
+    sim.add_argument("--no-video", action="store_true")
     sim.set_defaults(workers=0)
     args = parser.parse_args()
     if args.workers < 0:
@@ -366,6 +372,8 @@ def main():
             parser.error("--resume and --init-from are mutually exclusive")
         if args.rendered_data and not (args.init_from or args.resume):
             parser.error("--rendered-data requires --init-from or --resume")
+        if args.snapshot_every and args.snapshot_every % args.eval_every:
+            parser.error("--snapshot-every must be a multiple of --eval-every")
     if args.device == "cuda" and (not torch.cuda.is_available() or not torch.cuda.is_bf16_supported()):
         parser.error("CUDA with bfloat16 support is required. Check the driver and PyTorch wheels.")
     device = torch.device(args.device)

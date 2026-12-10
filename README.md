@@ -107,6 +107,15 @@ The run finishes with closed-loop videos, ABC success, and final bottle counts f
 
 Use `python3 scripts/compare_sim.py LOOPED_SUMMARY.json ACT_SUMMARY.json` to check matching training settings and seeds, report whether looped ACT finished with at least three bottles on every seed, and compare final counts against vanilla ACT. Use a fresh shared seed range for confirmatory rollouts after choosing a checkpoint and rollout settings.
 
+The fine-tuning runner keeps model-only snapshots at updates 1,000, 2,000, and 3,000. To choose among them by the minimum and mean final bottle counts on development seeds 100–102, then record the winner on confirmation seeds 200–204:
+
+```bash
+python scripts/select_sim_checkpoint.py runs/looped-sim-500-depth4/tuned/step-*.pt \
+  --out runs/looped-sim-500-depth4/selection
+```
+
+For a matched comparison, apply the same selection rule, candidate steps, and seed ranges to both variants. Compare their `selection/confirm/summary.json` files.
+
 ### Offline replay videos
 
 ```bash

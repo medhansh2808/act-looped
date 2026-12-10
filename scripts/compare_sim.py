@@ -20,10 +20,23 @@ def load(path, variant):
 def compare(looped_path, act_path):
     looped, looped_worlds = load(looped_path, "looped")
     act, act_worlds = load(act_path, "act")
-    keys = ("task", "max_steps", "replan_every", "camera_resolution", "checkpoint_step", "training_domain")
+    keys = ("task", "max_steps", "replan_every", "camera_resolution", "training_domain")
     for key in keys:
         if key not in looped or key not in act or looped[key] != act[key]:
             raise ValueError(f"Summaries must match on {key}")
+    selection = looped.get("selection"), act.get("selection")
+    if any(selection):
+        if selection[0] != selection[1]:
+            raise ValueError("Selected checkpoints must share the selection rule, seeds, and candidate steps")
+        protocol = selection[0]
+        if (
+            set(protocol["confirm_seeds"]) != set(looped_worlds)
+            or set(protocol["dev_seeds"]) & set(looped_worlds)
+            or any(s["checkpoint_step"] not in protocol["candidate_steps"] for s in (looped, act))
+        ):
+            raise ValueError("Confirmation seeds or selected checkpoint steps do not match the protocol")
+    elif looped["checkpoint_step"] != act["checkpoint_step"]:
+        raise ValueError("Summaries must use the same checkpoint step")
     training_keys = ("training_config", "training_signatures")
     if any(not summary.get(key) for summary in (act, looped) for key in training_keys):
         raise ValueError("Summaries lack training provenance. Re-run both simulations with the updated evaluator.")
