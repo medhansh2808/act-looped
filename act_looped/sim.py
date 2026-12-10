@@ -19,6 +19,35 @@ from .video import WIDTH, draw_cameras, label
 TASK = "put_plastic_bottles_in_bin"
 VIDEO_HEIGHT = 320
 CAMERA_WIDTH, CAMERA_HEIGHT = 224, 168
+GRIPPERS = (6, 13)
+
+
+class GripperHold:
+    """Keep one jaw closed across replans until it gets a sustained release command."""
+
+    def __init__(self, min_steps, release_steps):
+        self.min_steps = min_steps
+        self.release_steps = release_steps
+        self.held = None
+        self.age = 0
+        self.open_steps = 0
+
+    def apply(self, command):
+        if self.held is None:
+            if command <= 0.2:
+                self.held = command
+                self.age = 1
+                self.open_steps = 0
+            return command
+
+        self.open_steps = self.open_steps + 1 if command >= 0.8 else 0
+        if self.age >= self.min_steps and self.open_steps >= self.release_steps:
+            self.held = None
+            return command
+
+        self.age += 1
+        self.held = min(self.held, command)
+        return self.held
 
 
 @torch.inference_mode()
@@ -31,7 +60,7 @@ def predict(model, observation, normalize, cameras, device):
     actions = actions * normalize.stats["action_std"] + normalize.stats["action_mean"]
     if actions.ndim != 2 or actions.shape[1] != DIM or not torch.isfinite(actions).all().item():
         raise ValueError("Policy produced invalid simulator actions")
-    actions[:, [6, 13]] = actions[:, [6, 13]].clamp(0, 1)
+    actions[:, GRIPPERS] = actions[:, GRIPPERS].clamp(0, 1)
     return actions.cpu().numpy()
 
 
@@ -47,6 +76,14 @@ def record_frame(output, stream, obs, seed, step, score):
         output.mux(packet)
 
 
+def write_trace(path, columns, rows):
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(columns)
+        writer.writerows(rows)
+    return path.name
+
+
 def rollout(env, model, normalize, cameras, args, device, execute, seed):
     env.forget_arm_state()
     obs, _ = env.reset(seed=seed, randomize=True, options={
@@ -59,6 +96,11 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
     video_rate = Fraction(30, args.video_every)
     video = nullcontext() if args.no_video else av.open(str(temporary), "w")
     trace = []
+    planned = []
+    grippers = (
+        [GripperHold(args.gripper_hold_steps, args.gripper_release_steps) for _ in GRIPPERS]
+        if args.gripper_hold_steps else []
+    )
     try:
         with video as output:
             if output is not None:
@@ -72,8 +114,16 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
                 offset = (step - 1) % execute
                 if offset == 0:
                     chunk = predict(model, obs, normalize, cameras, device)
+                    if args.trace_gripper:
+                        planned.extend((step, i, planned_action[6], planned_action[13])
+                                       for i, planned_action in enumerate(chunk))
                 record = output is not None and step % args.video_every == 0
-                action = chunk[offset]
+                raw = chunk[offset]
+                action = raw
+                if grippers:
+                    action = raw.copy()
+                    for joint, controller in zip(GRIPPERS, grippers, strict=True):
+                        action[joint] = controller.apply(raw[joint])
                 obs, reward, terminated, truncated, info = env.step(
                     action, render_obs=record or step % execute == 0,
                 )
@@ -81,7 +131,7 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
                 if args.trace_gripper:
                     state = env.get_state() if obs is None else obs["state"]
                     trace.append((step, action[6], state[6], action[13], state[13],
-                                  score["num_bottles_in_bin"]))
+                                  score["num_bottles_in_bin"], raw[6], raw[13]))
                 max_placed = max(max_placed, score["num_bottles_in_bin"])
                 if first_placement is None and max_placed:
                     first_placement = step
@@ -98,13 +148,19 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
     finally:
         temporary.unlink(missing_ok=True)
     trace_name = None
+    plan_trace_name = None
     if args.trace_gripper:
-        trace_name = f"seed_{seed:03d}_grippers.csv"
-        with (args.out / trace_name).open("w", newline="") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(("step", "left_command", "left_measured",
-                             "right_command", "right_measured", "bottles_in_bin"))
-            writer.writerows(trace)
+        trace_name = write_trace(
+            args.out / f"seed_{seed:03d}_grippers.csv",
+            ("step", "left_command", "left_measured", "right_command", "right_measured",
+             "bottles_in_bin", "left_predicted", "right_predicted"), trace,
+        )
+        plan_trace_name = write_trace(
+            args.out / f"seed_{seed:03d}_gripper_plans.csv",
+            ("replan_step", "offset", "left_predicted", "right_predicted", "executed"),
+            ((t, offset, left, right, int(offset < execute and t + offset <= step))
+             for t, offset, left, right in planned),
+        )
     return {
         "seed": seed, "steps": step, "success": bool(score["success"]),
         "reward": reward, "bottles": int(score["num_active_bottles"]),
@@ -112,6 +168,7 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
         "max_bottles_in_bin": int(max_placed), "video": None if args.no_video else path.name,
         "first_bottle_step": first_placement,
         "gripper_trace": trace_name,
+        "gripper_plan_trace": plan_trace_name,
     }
 
 
@@ -150,6 +207,10 @@ def evaluate_sim(args, device):
         "training_config": config, "training_signatures": checkpoint.get("signatures"),
         "trained_decoder_depth": trained_depth, "decoder_depth": depth, **parameter_counts(model),
         "task": TASK, "max_steps": args.max_steps, "replan_every": execute,
+        "gripper_controller": {
+            "hold_steps": args.gripper_hold_steps,
+            **({"release_steps": args.gripper_release_steps} if args.gripper_hold_steps else {}),
+        },
         "camera_resolution": [CAMERA_WIDTH, CAMERA_HEIGHT],
         "requested_episodes": args.episodes, "worlds": worlds,
     }

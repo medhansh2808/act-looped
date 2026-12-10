@@ -128,6 +128,8 @@ done
 
 The one-pass result here uses weights trained with recurrence. A separately trained `act` checkpoint supplies the vanilla baseline.
 
+For a grasp diagnostic, pass `--trace-gripper` to write the executed and measured jaw positions as well as every predicted jaw command in each chunk. The plan CSV marks which predictions were executed. Compare a default rollout with `--gripper-hold-steps 15 --gripper-release-steps 5` on the same seed to test the effect of short close pulses. This optional simulator controller waits for a near-close prediction, holds the jaw across replans for at least 15 actions, and releases after five consecutive near-open predictions. Use the same controller settings when comparing architectures.
+
 ### Offline replay videos
 
 ```bash

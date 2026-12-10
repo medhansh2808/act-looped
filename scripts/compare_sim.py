@@ -24,6 +24,8 @@ def compare(looped_path, act_path):
     for key in keys:
         if key not in looped or key not in act or looped[key] != act[key]:
             raise ValueError(f"Summaries must match on {key}")
+    if looped.get("gripper_controller", {"hold_steps": 0}) != act.get("gripper_controller", {"hold_steps": 0}):
+        raise ValueError("Summaries must use the same gripper controller settings")
     selection = looped.get("selection"), act.get("selection")
     if any(selection):
         if selection[0] != selection[1]:
