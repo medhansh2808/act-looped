@@ -12,7 +12,7 @@ import torch
 from torch.utils.data import DataLoader, Subset
 
 from .data import ACTION, CAMERAS, DIM, PAD, Episodes, Normalize
-from .model import load_policy, parameter_counts, policy
+from .model import load_initial_weights, load_policy, parameter_counts, policy
 
 
 def sync(device):
@@ -125,6 +125,8 @@ def fit(args, device):
         config["data_domain"] = args.data_domain
     if args.lr_drop_step:
         config["lr_drop_step"] = args.lr_drop_step
+    if args.camera_ids:
+        config["camera_ids"] = True
     source = Episodes(args.data, "train", config)
     train = source
     if args.rendered_data:
@@ -146,6 +148,8 @@ def fit(args, device):
         keys = ("variant", "depth", "task", "data_domain", "cameras", "chunk", "image_size", "pretrained")
         if any(init["config"].get(key) != config.get(key) for key in keys):
             raise ValueError("Fine-tuning settings must match the checkpoint architecture, task, and data domain")
+        if init["config"].get("camera_ids") and not config.get("camera_ids"):
+            raise ValueError("Use --camera-ids to initialize from a camera-ID checkpoint")
         if init["signatures"] != {"train": source.signature, "val": val.signature}:
             raise ValueError("Fine-tuning needs a checkpoint trained on the original data split")
     if checkpoint and (checkpoint["config"] != config or checkpoint["signatures"] != signatures):
@@ -163,7 +167,7 @@ def fit(args, device):
     torch.manual_seed(args.seed)
     model = policy(config, device, initialize_backbone=initialized is None)
     if init:
-        model.load_state_dict(init["model"])
+        load_initial_weights(model, init, config)
     del initialized, init
     optimizer = torch.optim.AdamW(model.get_optim_params(), weight_decay=1e-4, lr=args.lr)
     for group in optimizer.param_groups:
@@ -328,6 +332,7 @@ def main():
     train.add_argument("--depth", type=positive, default=4)
     train.add_argument("--chunk", type=positive, default=20)
     train.add_argument("--cameras", nargs="+", choices=CAMERAS, default=list(CAMERAS))
+    train.add_argument("--camera-ids", action="store_true", help="Learn a distinct visual embedding for each camera")
     train.add_argument("--image-size", type=positive, default=160)
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--steps", type=positive, default=10000)

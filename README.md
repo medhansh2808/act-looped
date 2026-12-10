@@ -128,6 +128,8 @@ done
 
 The one-pass result here uses weights trained with recurrence. A separately trained `act` checkpoint supplies the vanilla baseline.
 
+For the camera-ID experiment, run `bash scripts/train_sim_recovery.sh /path/to/experiment-storage looped 4 --camera-ids` after the original 500-demo run. The command warm-starts from its base checkpoint and adds one learned identity embedding to the features of each camera. It trains on the 500-demo split for 12,000 more updates, then runs the same rendered-data fine-tuning and raw-policy simulator evaluation in a separate `-camera-ids` run directory. Existing checkpoints without camera IDs still load with their original model. Enable camera IDs on both variants if evaluating the effect of looping in the camera-tagged architecture.
+
 For a grasp diagnostic, pass `--trace-gripper` to write the executed and measured jaw positions as well as every predicted jaw command in each chunk. The plan CSV marks which predictions were executed. Compare a default rollout with `--gripper-hold-steps 15 --gripper-release-steps 5` on the same seed to test the effect of short close pulses. This optional simulator controller waits for a near-close prediction, holds the jaw across replans for at least 15 actions, and releases after five consecutive near-open predictions. Use the same controller settings when comparing architectures.
 
 ### Offline replay videos
