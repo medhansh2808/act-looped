@@ -116,6 +116,18 @@ python scripts/select_sim_checkpoint.py runs/looped-sim-500-depth4/tuned/step-*.
 
 For a matched comparison, apply the same selection rule, candidate steps, and seed ranges to both variants. Compare their `selection/confirm/summary.json` files.
 
+To isolate the effect of repeated passes at inference, evaluate one fixed looped checkpoint at several depths on the same development seeds:
+
+```bash
+RUN=runs/looped-sim-500-depth4
+for depth in 1 2 4 6; do
+  python -m act_looped sim "$RUN/tuned/last.pt" --loop-depth "$depth" \
+    --seed 100 --episodes 3 --execute-actions 5 --no-video --out "$RUN/depth-$depth" || break
+done
+```
+
+The one-pass result here uses weights trained with recurrence. A separately trained `act` checkpoint supplies the vanilla baseline.
+
 ### Offline replay videos
 
 ```bash

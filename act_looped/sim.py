@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from .data import CAMERAS, DIM, STATE, Normalize, image_key
-from .model import load_policy
+from .model import load_policy, parameter_counts
 from .video import WIDTH, draw_cameras, label
 
 
@@ -65,6 +65,7 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
                 stream.pix_fmt = "yuv420p"
                 record_frame(output, stream, obs, seed, 0, initial)
             max_placed = initial["num_bottles_in_bin"]
+            first_placement = 0 if max_placed else None
             for step in range(1, args.max_steps + 1):
                 offset = (step - 1) % execute
                 if offset == 0:
@@ -75,6 +76,8 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
                 )
                 score = info["task_eval"]
                 max_placed = max(max_placed, score["num_bottles_in_bin"])
+                if first_placement is None and max_placed:
+                    first_placement = step
                 if output is not None and (record or terminated or truncated):
                     frame_obs = env.get_obs() if obs is None else obs
                     record_frame(output, stream, frame_obs, seed, step, score)
@@ -92,6 +95,7 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
         "reward": reward, "bottles": int(score["num_active_bottles"]),
         "bottles_in_bin": int(score["num_bottles_in_bin"]),
         "max_bottles_in_bin": int(max_placed), "video": None if args.no_video else path.name,
+        "first_bottle_step": first_placement,
     }
 
 
@@ -107,6 +111,12 @@ def evaluate_sim(args, device):
 
     model, checkpoint = load_policy(args.checkpoint, device)
     config = checkpoint["config"]
+    trained_depth = 1 if config["variant"] == "act" else config["depth"]
+    depth = args.loop_depth or trained_depth
+    if args.loop_depth is not None:
+        if config["variant"] != "looped":
+            raise ValueError("--loop-depth requires a looped checkpoint")
+        model.model.decoder.depth = depth
     if config["task"] not in (
         "put_the_plastic_bottles_in_the_bin", "sim_put_the_plastic_bottles_in_the_bin",
     ):
@@ -122,6 +132,7 @@ def evaluate_sim(args, device):
         "checkpoint": str(args.checkpoint), "checkpoint_step": checkpoint["step"],
         "training_domain": config.get("data_domain", "real"), "variant": config["variant"],
         "training_config": config, "training_signatures": checkpoint.get("signatures"),
+        "trained_decoder_depth": trained_depth, "decoder_depth": depth, **parameter_counts(model),
         "task": TASK, "max_steps": args.max_steps, "replan_every": execute,
         "camera_resolution": [CAMERA_WIDTH, CAMERA_HEIGHT],
         "requested_episodes": args.episodes, "worlds": worlds,

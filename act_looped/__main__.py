@@ -358,6 +358,7 @@ def main():
     sim.add_argument("--seed", type=int, default=0)
     sim.add_argument("--max-steps", type=positive, default=2100)
     sim.add_argument("--execute-actions", type=positive)
+    sim.add_argument("--loop-depth", type=positive, help="Override the number of passes for a looped checkpoint")
     sim.add_argument("--bottles", type=int, choices=range(2, 7), default=4)
     sim.add_argument("--video-every", type=positive, default=2)
     sim.add_argument("--no-video", action="store_true")
