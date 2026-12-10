@@ -116,6 +116,7 @@ def evaluate_sim(args, device):
         "kind": "closed_loop_abc_mujoco",
         "checkpoint": str(args.checkpoint), "checkpoint_step": checkpoint["step"],
         "training_domain": config.get("data_domain", "real"), "variant": config["variant"],
+        "training_config": config, "training_signatures": checkpoint.get("signatures"),
         "task": TASK, "max_steps": args.max_steps, "replan_every": execute,
         "camera_resolution": [CAMERA_WIDTH, CAMERA_HEIGHT],
         "requested_episodes": args.episodes, "worlds": worlds,

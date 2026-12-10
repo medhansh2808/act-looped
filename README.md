@@ -105,6 +105,8 @@ This extends the same bottle archive to 500 demonstrations and keeps the origina
 
 The run finishes with closed-loop videos, ABC success, and final bottle counts for seeds 0–4. The script uses four decoder passes for the looped variant by default. Run it with `act` to compare against vanilla ACT using the same data, schedule, rendered buffer, and seeds. The training and fine-tuning recipe was informed by the [ABC ACT reference](https://github.com/vovw/abc-act/blob/main/docs/act-training.md).
 
+Use `python3 scripts/compare_sim.py LOOPED_SUMMARY.json ACT_SUMMARY.json` to check matching training settings and seeds, report whether looped ACT finished with at least three bottles on every seed, and compare final counts against vanilla ACT. Use a fresh shared seed range for confirmatory rollouts after choosing a checkpoint and rollout settings.
+
 ### Offline replay videos
 
 ```bash
