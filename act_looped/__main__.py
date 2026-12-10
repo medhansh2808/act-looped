@@ -362,6 +362,7 @@ def main():
     sim.add_argument("--bottles", type=int, choices=range(2, 7), default=4)
     sim.add_argument("--video-every", type=positive, default=2)
     sim.add_argument("--no-video", action="store_true")
+    sim.add_argument("--trace-gripper", action="store_true", help="Save commanded and measured gripper opening per step")
     sim.set_defaults(workers=0)
     args = parser.parse_args()
     if args.workers < 0:

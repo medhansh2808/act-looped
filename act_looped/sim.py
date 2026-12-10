@@ -1,6 +1,7 @@
 """Evaluate ACT checkpoints in the live ABC bottle-placement simulator."""
 
 from contextlib import nullcontext
+import csv
 from fractions import Fraction
 import json
 import os
@@ -57,6 +58,7 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
     temporary = path.with_suffix(".tmp.mp4")
     video_rate = Fraction(30, args.video_every)
     video = nullcontext() if args.no_video else av.open(str(temporary), "w")
+    trace = []
     try:
         with video as output:
             if output is not None:
@@ -71,10 +73,15 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
                 if offset == 0:
                     chunk = predict(model, obs, normalize, cameras, device)
                 record = output is not None and step % args.video_every == 0
+                action = chunk[offset]
                 obs, reward, terminated, truncated, info = env.step(
-                    chunk[offset], render_obs=record or step % execute == 0,
+                    action, render_obs=record or step % execute == 0,
                 )
                 score = info["task_eval"]
+                if args.trace_gripper:
+                    state = env.get_state() if obs is None else obs["state"]
+                    trace.append((step, action[6], state[6], action[13], state[13],
+                                  score["num_bottles_in_bin"]))
                 max_placed = max(max_placed, score["num_bottles_in_bin"])
                 if first_placement is None and max_placed:
                     first_placement = step
@@ -90,12 +97,21 @@ def rollout(env, model, normalize, cameras, args, device, execute, seed):
             temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+    trace_name = None
+    if args.trace_gripper:
+        trace_name = f"seed_{seed:03d}_grippers.csv"
+        with (args.out / trace_name).open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("step", "left_command", "left_measured",
+                             "right_command", "right_measured", "bottles_in_bin"))
+            writer.writerows(trace)
     return {
         "seed": seed, "steps": step, "success": bool(score["success"]),
         "reward": reward, "bottles": int(score["num_active_bottles"]),
         "bottles_in_bin": int(score["num_bottles_in_bin"]),
         "max_bottles_in_bin": int(max_placed), "video": None if args.no_video else path.name,
         "first_bottle_step": first_placement,
+        "gripper_trace": trace_name,
     }
 
 
