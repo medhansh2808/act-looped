@@ -139,16 +139,20 @@ class Episodes(Dataset):
         height, width, channels = rgb.shape
         if height % views or channels != 3:
             raise ValueError(f"{video}: unexpected camera stack shape {rgb.shape}")
-        future = step + np.arange(self.chunk)
-        sample = {
-            STATE: torch.from_numpy(rows[step, :DIM].copy()),
-            ACTION: torch.from_numpy(rows[np.minimum(future, len(rows) - 1), DIM:]),
-            PAD: torch.from_numpy(future >= len(rows)),
-        }
+        sample = action_sample(rows, step, self.chunk)
         stack = rgb.reshape(views, height // views, width, 3)
         for camera, position in zip(self.cameras, positions, strict=True):
             sample[image_key(camera)] = torch.from_numpy(stack[position]).permute(2, 0, 1)
         return sample
+
+
+def action_sample(rows, step, chunk):
+    future = step + np.arange(chunk)
+    return {
+        STATE: torch.from_numpy(rows[step, :DIM].copy()),
+        ACTION: torch.from_numpy(rows[np.minimum(future, len(rows) - 1), DIM:]),
+        PAD: torch.from_numpy(future >= len(rows)),
+    }
 
 
 class Normalize:

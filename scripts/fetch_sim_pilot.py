@@ -1,4 +1,4 @@
-"""Download just enough of the ABC-Sim bottle archive for a 100-demo pilot."""
+"""Download just enough of the ABC-Sim bottle archive for a pilot."""
 
 import hashlib
 from http.client import IncompleteRead
@@ -11,8 +11,6 @@ from urllib.request import Request, urlopen
 from recover_abc import TASK, find_episodes, recover
 
 
-EPISODES = 100
-VAL_EPISODES = 10
 BLOCK_BYTES = 8 * 1024 * 1024
 SIM_TASK = "sim_" + TASK
 
@@ -25,7 +23,7 @@ def complete_train_episodes(path):
         return find_episodes(archive, size, SIM_TASK)["train"]
 
 
-def download_until_ready(path, url, total_size, existing):
+def download_until_ready(path, url, total_size, existing, count):
     episodes = existing
     for attempt in range(1, 6):
         offset = path.stat().st_size if path.is_file() else 0
@@ -49,8 +47,8 @@ def download_until_ready(path, url, total_size, existing):
                     target.flush()
                     offset += len(block)
                     episodes = complete_train_episodes(path)
-                    print(f"{len(episodes)}/{EPISODES} complete demos, {offset / 1e6:.1f} MB stored", flush=True)
-                    if len(episodes) >= EPISODES:
+                    print(f"{len(episodes)}/{count} complete demos, {offset / 1e6:.1f} MB stored", flush=True)
+                    if len(episodes) >= count:
                         return episodes
         except (URLError, IncompleteRead, ConnectionError, TimeoutError, EOFError) as error:
             if attempt == 5:
@@ -62,8 +60,10 @@ def download_until_ready(path, url, total_size, existing):
     raise ValueError(f"Only {len(episodes)} complete training episodes found in {path}")
 
 
-def main(root, url, total_size):
-    output = root / "pilot-100"
+def main(root, url, total_size, count):
+    if not 10 <= count <= 5588:
+        raise ValueError("Pilot demo count must be between 10 and 5588")
+    output = root / f"pilot-{count}"
     if (output / "archive_index.json").is_file():
         print(f"ABC-Sim pilot ready at {output}")
         return
@@ -74,13 +74,17 @@ def main(root, url, total_size):
     if not archive_path.is_file():
         archive_path = archive_path.with_suffix(".tar.part")
     episodes = complete_train_episodes(archive_path)
-    if len(episodes) < EPISODES:
+    if len(episodes) < count:
         if archive_path.suffix != ".part":
             raise ValueError(f"Only {len(episodes)} complete training episodes found in {archive_path}")
-        episodes = download_until_ready(archive_path, url, total_size, episodes)
+        episodes = download_until_ready(archive_path, url, total_size, episodes, count)
 
-    first = sorted(episodes, key=lambda name: min(m.offset for m in episodes[name].values()))[:EPISODES]
-    held_out = set(sorted(first, key=lambda name: hashlib.sha256(name.encode()).digest())[:VAL_EPISODES])
+    first = sorted(episodes, key=lambda name: min(m.offset for m in episodes[name].values()))[:count]
+    held_out = set()
+    for start in range(0, count, 100):
+        block = first[start:start + 100]
+        ranked = sorted(block, key=lambda name: hashlib.sha256(name.encode()).digest())
+        held_out.update(ranked[:len(block) // 10])
     splits = {
         "train": {name: episodes[name] for name in first if name not in held_out},
         "val": {name: episodes[name] for name in first if name in held_out},
@@ -93,8 +97,9 @@ def main(root, url, total_size):
     }
     with tarfile.open(archive_path, mode="r:") as archive:
         recover(archive, splits, output, manifest, index_only=True)
-    print(f"ABC-Sim pilot ready at {output} (90 train, 10 validation)", flush=True)
+    print(f"ABC-Sim pilot ready at {output} ({len(splits['train'])} train, {len(splits['val'])} validation)",
+          flush=True)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]))
+    main(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))

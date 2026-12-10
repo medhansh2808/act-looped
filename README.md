@@ -95,6 +95,16 @@ python -m act_looped train --data data/bottles-sim-indexed/index --data-domain s
 
 For a 100-demo pilot, stop any active full download and run `bash scripts/fetch_abc.sh sim-pilot data/bottles-sim`. It resumes the partial archive in that directory and stops once 100 complete training demonstrations are available. Use `--data data/bottles-sim/pilot-100 --data-domain sim`. The pilot keeps 90 demos for training and uses a fixed 10-demo holdout from the same archive prefix. The saved partial archive can later be resumed with `sim-index` and the same directory.
 
+### 500-demo training and recovery fine-tune
+
+```bash
+bash scripts/train_sim_recovery.sh /path/to/experiment-storage looped
+```
+
+This extends the same bottle archive to 500 demonstrations and keeps the original holdout episodes held out. The run trains for 40,000 updates at a 224-pixel input size, beginning at a learning rate of `1e-4` and dropping to `3e-5` after 10,000 updates. A second stage fine-tunes for 3,000 updates on live MuJoCo renders of successful training trajectories. The buffer emphasizes gripper transitions and includes views and robot states rendered after small joint perturbations. The original demonstrated commands remain the targets. The buffer uses about 1.4 GB for 4,096 rendered observations.
+
+The run finishes with closed-loop videos, ABC success, and final bottle counts for seeds 0–4. The script uses four decoder passes for the looped variant by default. Run it with `act` to compare against vanilla ACT using the same data, schedule, rendered buffer, and seeds. The training and fine-tuning recipe was informed by the [ABC ACT reference](https://github.com/vovw/abc-act/blob/main/docs/act-training.md).
+
 ### Offline replay videos
 
 ```bash

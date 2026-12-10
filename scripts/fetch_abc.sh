@@ -9,7 +9,7 @@ case "$mode" in
     sim-data) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
     sim-index) sim_cache="$(realpath -m "${2:-data/bottles-sim-indexed}")" ;;
     sim-pilot) sim_cache="$(realpath -m "${2:-data/bottles-sim}")" ;;
-    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data|sim-index|sim-pilot] [cache-dir]" >&2; exit 2 ;;
+    *) echo "Usage: bash scripts/fetch_abc.sh [preview|full|sim|sim-data|sim-index|sim-pilot] [cache-dir] [pilot-count]" >&2; exit 2 ;;
 esac
 
 # Pinned to the bottle-placement v3 entry in ABC's sim_224 manifest.
@@ -17,7 +17,7 @@ sim_url=https://abc-data.timehorizons.org/dataset/sim_224/sim_put_the_plastic_bo
 sim_size=14125608960
 sim_sha256=af7701e910c0f1fcb796b0aef06e19aada1813b85c4a4be20934138471fe5d5a
 if [[ "$mode" == sim-pilot ]]; then
-    exec python3 "$project_root/scripts/fetch_sim_pilot.py" "$sim_cache" "$sim_url" "$sim_size"
+    exec python3 "$project_root/scripts/fetch_sim_pilot.py" "$sim_cache" "$sim_url" "$sim_size" "${3:-100}"
 fi
 
 revision=6c467cebcecf16a4dce79e6fd87a7ca2281c3ef0

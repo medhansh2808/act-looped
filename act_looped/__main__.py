@@ -123,7 +123,14 @@ def fit(args, device):
     }
     if args.data_domain == "sim":
         config["data_domain"] = args.data_domain
-    train = Episodes(args.data, "train", config)
+    if args.lr_drop_step:
+        config["lr_drop_step"] = args.lr_drop_step
+    source = Episodes(args.data, "train", config)
+    train = source
+    if args.rendered_data:
+        from .rendered import RenderedEpisodes
+
+        train = RenderedEpisodes(args.rendered_data, source)
     val = Episodes(args.data, "val", config)
     if train.ids & val.ids:
         raise ValueError("Train and validation splits share episode IDs")
@@ -134,19 +141,30 @@ def fit(args, device):
     if not args.resume and any(output.iterdir()):
         raise ValueError(f"{output} already contains files. Use --resume or choose a new path.")
     checkpoint = torch.load(last, weights_only=True, map_location="cpu") if args.resume else None
+    init = torch.load(args.init_from, weights_only=True, map_location="cpu") if args.init_from else None
+    if init:
+        keys = ("variant", "depth", "task", "data_domain", "cameras", "chunk", "image_size", "pretrained")
+        if any(init["config"].get(key) != config.get(key) for key in keys):
+            raise ValueError("Fine-tuning settings must match the checkpoint architecture, task, and data domain")
+        if init["signatures"] != {"train": source.signature, "val": val.signature}:
+            raise ValueError("Fine-tuning needs a checkpoint trained on the original data split")
     if checkpoint and (checkpoint["config"] != config or checkpoint["signatures"] != signatures):
         raise ValueError("Resume needs the same config and ABC episode snapshots")
     cursor = checkpoint["step"] if checkpoint else 0
     if cursor >= args.steps:
         print(f"Already completed {cursor} updates", flush=True)
         return
-    stats = checkpoint["stats"] if checkpoint else train.statistics()
+    initialized = checkpoint or init
+    stats = initialized["stats"] if initialized else source.statistics()
     seconds = checkpoint["train_seconds"] if checkpoint else 0.0
     peak = checkpoint["peak_train_bytes"] if checkpoint else 0
     best = checkpoint["best"] if checkpoint else math.inf
 
     torch.manual_seed(args.seed)
-    model = policy(config, device, initialize_backbone=checkpoint is None)
+    model = policy(config, device, initialize_backbone=initialized is None)
+    if init:
+        model.load_state_dict(init["model"])
+    del initialized, init
     optimizer = torch.optim.AdamW(model.get_optim_params(), weight_decay=1e-4, lr=args.lr)
     for group in optimizer.param_groups:
         group["lr"] = args.lr
@@ -179,6 +197,9 @@ def fit(args, device):
     sync(device)
     started = perf_counter()
     for step, raw in enumerate(loader, cursor + 1):
+        if args.lr_drop_step and step == max(cursor + 1, args.lr_drop_step + 1):
+            for group in optimizer.param_groups:
+                group["lr"] = args.lr * 0.3
         optimizer.zero_grad(set_to_none=True)
         with precision(device):
             loss, parts = model(normalizer(raw))
@@ -307,11 +328,14 @@ def main():
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--steps", type=positive, default=10000)
     train.add_argument("--lr", type=float, default=1e-5)
+    train.add_argument("--lr-drop-step", type=positive, help="Reduce the learning rate to 30%% after this update")
     train.add_argument("--log-every", type=positive, default=25)
     train.add_argument("--eval-every", type=positive, default=500)
     train.add_argument("--eval-samples", type=positive, default=512)
     train.add_argument("--pretrained", action=argparse.BooleanOptionalAction, default=True)
     train.add_argument("--resume", action="store_true")
+    train.add_argument("--init-from", type=Path)
+    train.add_argument("--rendered-data", type=Path)
     bench.add_argument("checkpoints", nargs="+", type=Path)
     bench.add_argument("--samples", type=positive, default=2048)
     bench.add_argument("--loop-depths", type=positive, nargs="+")
@@ -337,6 +361,11 @@ def main():
         parser.error("--workers must be nonnegative")
     if args.command == "train" and (args.lr <= 0 or not math.isfinite(args.lr)):
         parser.error("--lr must be positive and finite")
+    if args.command == "train":
+        if args.resume and args.init_from:
+            parser.error("--resume and --init-from are mutually exclusive")
+        if args.rendered_data and not (args.init_from or args.resume):
+            parser.error("--rendered-data requires --init-from or --resume")
     if args.device == "cuda" and (not torch.cuda.is_available() or not torch.cuda.is_bf16_supported()):
         parser.error("CUDA with bfloat16 support is required. Check the driver and PyTorch wheels.")
     device = torch.device(args.device)

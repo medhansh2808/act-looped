@@ -68,7 +68,7 @@ class ArchiveMember:
         return data
 
 
-def indexed_episodes(index_path, split, domain):
+def read_archive_index(index_path, domain):
     index = json.loads(index_path.read_text())
     if index.get("data_domain", "real") != domain:
         raise ValueError(f"Data domain {domain!r} does not match the archive index at {index_path}")
@@ -77,6 +77,11 @@ def indexed_episodes(index_path, split, domain):
         path = path.with_suffix("")
     if path.stat().st_size < index["snapshot_bytes"]:
         raise ValueError(f"{path} is shorter than the archive snapshot recorded in {index_path}")
+    return index, path
+
+
+def indexed_episodes(index_path, split, domain):
+    index, path = read_archive_index(index_path, domain)
     for episode, members in sorted(index["members"][split].items()):
         yield episode, *(ArchiveMember(path, *members[name]) for name in (
             "episode_metadata.json", "states_actions.bin", "combined_camera-images-rgb.mp4",
