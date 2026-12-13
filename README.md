@@ -150,3 +150,17 @@ Use the same dataset path used for training. The videos show recorded validation
 - [ABC project and dataset](https://abc.bot/)
 - [vovw/abc-act bottle-placement experiment](https://github.com/vovw/abc-act)
 - [Recurrent-Depth VLA](https://arxiv.org/abs/2602.07845)
+
+## Validation Episode Replay
+
+Offline evaluation of ACT-Looped on the ABC validation dataset
+at the 10,000-step checkpoint.
+
+Recorded and predicted commands across all 14 action dimensions
+are visualized alongside synchronized camera footage.
+
+- **Cyan:** Recorded commands
+- **Purple:** ACT-Looped predictions
+
+https://github.com/user-attachments/assets/ead3475f-bf2b-46eb-b69d-afa88a7d733e
+
